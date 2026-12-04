@@ -21,6 +21,11 @@ on:
         required: false
         type: string
         default: 'app/build/outputs/apk/release/app-release-unsigned.apk'
+      apply_patches:
+        description: 'Apply patches/*.patch from the calling fork before building'
+        required: false
+        type: boolean
+        default: false
     secrets:
       SIGNING_KEYSTORE_B64:
         required: true
@@ -39,6 +44,29 @@ jobs:
         with:
           repository: ${{ inputs.upstream_repo }}
           ref: ${{ inputs.tag }}
+
+      - name: Checkout fork patches
+        if: ${{ inputs.apply_patches }}
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository }}
+          path: .fork-patches
+          sparse-checkout: patches
+
+      - name: Apply fork patches
+        if: ${{ inputs.apply_patches }}
+        run: |
+          shopt -s nullglob
+          PATCHES=(.fork-patches/patches/*.patch)
+          if [ ${#PATCHES[@]} -eq 0 ]; then
+            echo "apply_patches is true but no patches/*.patch found" >&2
+            exit 1
+          fi
+          for p in "${PATCHES[@]}"; do
+            echo "Applying $p"
+            git apply --verbose "$p"
+          done
+          rm -rf .fork-patches
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
@@ -113,6 +141,6 @@ jobs:
         with:
           tag_name: ${{ inputs.tag }}
           name: ${{ inputs.tag }}
-          body: "Auto-built and signed from upstream tag ${{ inputs.tag }}"
+          body: "Auto-built and signed from upstream tag ${{ inputs.tag }}${{ inputs.apply_patches && ' with fork patches applied (see patches/)' || '' }}"
           files: ${{ steps.sign.outputs.apk_name }}
           make_latest: true
