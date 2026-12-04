@@ -82,9 +82,22 @@ jobs:
       - name: Generate Gradle wrapper if missing
         run: |
           if [ ! -f gradlew ]; then
-            VERSION=$(grep distributionUrl gradle/wrapper/gradle-wrapper.properties | grep -oP '[\d]+\.[\d]+\.?[\d]*(?=-)')
-            CHECKSUM=$(grep distributionSha256Sum gradle/wrapper/gradle-wrapper.properties | cut -d= -f2)
-            gradle wrapper --gradle-version "$VERSION" --gradle-distribution-sha256-sum "$CHECKSUM"
+            # Generate the wrapper scripts/jar in an empty directory so the runner's
+            # system Gradle never configures the project (newer system Gradle can't
+            # load older Android Gradle Plugins). The project's own
+            # gradle-wrapper.properties (version + checksum) is kept and decides
+            # which Gradle actually runs the build.
+            if [ ! -f gradle/wrapper/gradle-wrapper.properties ]; then
+              echo "No gradlew and no gradle-wrapper.properties in upstream" >&2
+              exit 1
+            fi
+            WRAPPER_TMP=$(mktemp -d)
+            touch "$WRAPPER_TMP/settings.gradle"
+            (cd "$WRAPPER_TMP" && gradle wrapper)
+            cp "$WRAPPER_TMP/gradlew" ./gradlew
+            cp "$WRAPPER_TMP/gradle/wrapper/gradle-wrapper.jar" gradle/wrapper/gradle-wrapper.jar
+            chmod +x gradlew
+            grep distributionUrl gradle/wrapper/gradle-wrapper.properties
           fi
 
       - name: Build release APK
